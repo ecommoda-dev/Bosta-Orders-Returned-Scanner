@@ -174,16 +174,31 @@
 //    (`write_returns` هي اللي كانت ناقصة وسببت عطل 19→23-08. شغّل ?action=diag
 //     بعد أي تغيير في التطبيق للتأكد إنها لسه موجودة.)
 //
-// skills: worker-builder v3.7.1 · constants v3.1.0 · order-lifecycle v1.8.0 ·
-//         shopify-graphql-helper v1.0.0 — 24-09-2026
+// v3.8.0 (14-12-2026) — شكل صف `metafields_change` موحَّد (بلاغ ORDER-PRINTER-ZONE-REASSIGN-SOURCETOOL-ISSUE §7):
+//   صف `update` بقى فيه `extra.metafieldKey` (بدون `custom.`) + `newValue` + `workerTimestamp` في أول مستوى (§MF-SHAPE)
+//   — قبل كده المفتاح في `extra.field = 'custom.manual_status'` بس، فشرط الدمج (ب) في Rule 9 ماكانش بيربطه بتوأم Flow
+//   (ديسمبر: 338 صف، 337 ليهم توأم). `field` فاضل للتوافق. الصفوف القديمة: `fix-returned-scanner-mfshape.sql`. صفر تغيير تشغيلي.
+// skills: worker-builder v4.5.0 · constants v6.4.0 · order-lifecycle v1.18.0 ·
+//         shopify-graphql-helper v1.0.0 — 14-12-2026
 
 // ══════════════════════════════════════════════════════════════
 // §CONSTANTS
 // ══════════════════════════════════════════════════════════════
-const WORKER_VERSION   = '3.7.1';
+const WORKER_VERSION   = '3.8.0';
 const API_VERSION      = '2026-01';                          // صريح دايمًا — أبدًا "latest"
 const TOOL_NAME        = 'bosta_return';                     // login/logout D1 logging only — unchanged
 const SOURCE_TOOL      = 'bosta_orders_returned_scanner';    // used in extra.sourceTool for status-write logs
+
+// §MF-SHAPE — شكل موحّد لصف `metafields_change` (v3.8.0 · ecommoda-order-lifecycle Rule 9 v1.18.0):
+// `metafieldKey` بدون `custom.` + `newValue` + `workerTimestamp` في **أول مستوى** زي `order_status`/`order_cancel`.
+// `field` (`custom.…`) فاضل للتوافق الرجوعي. `newValue = null` لما الكتابة فشلت (محاولة مش تغيير).
+function mfShape(field, newValue) {
+  return {
+    metafieldKey:    String(field || '').replace(/^custom\./, '') || null,
+    newValue:        newValue ?? null,
+    workerTimestamp: new Date().toISOString(),
+  };
+}
 const SOURCE_TOOL_LIKE = `%"sourceTool":"${SOURCE_TOOL}"%`;
 const BOSTA_API_BASE   = 'https://app.bosta.co/api/v2';
 
@@ -2188,6 +2203,7 @@ async function handleUpdate(request, env) {
             orderType:      rec.orderType,
             machine:        rec.machine,
             field:          rec.field,
+            ...mfShape(rec.field, status === 'error' ? null : rec.valueAfter),
             actions:        rec.actions,
             result:         status,               // success | warning | error
             // تشخيص الانتظار المشروط — البند الكاسر في worker-builder v2.0.0
