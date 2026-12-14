@@ -11,7 +11,7 @@
 الأوردر (مسار RTO) أو تسترجع القطع للمخزون (مسار مرتجع بعد التسليم) **+ تحدّث
 عهدة الطرد لـ `Warehouse` (v3.5.0)**.
 **مين بيستخدمها:** مخزن (استلام المرتجعات).
-**الإصدار:** Worker `v3.7.0` · الواجهة `v3.6`
+**الإصدار:** Worker `v3.8.0` · الواجهة `v3.6`
 
 ## الروابط
 
@@ -48,6 +48,12 @@ type  : login · logout
 ```
 
 جداول إضافية: لا شيء — `logs` و`employees` القياسيين بس.
+
+> ✅ **شكل `extra` في صف `update` (من v3.8.0 — 14-12-2026):** `{ sourceTool, metafieldKey: 'manual_status' | 'status_2_r_e',
+> newValue, workerTimestamp, field: 'custom.manual_status' | …, trackingNumber, orderType, machine, actions, result, verify, error, warnings, restock, cancel, packageWhereabouts }`.
+> `metafieldKey` **بدون** `custom.` و`newValue` = `value_after` (`null` لو `result = 'error'`) — نفس شكل `order_status`/`order_cancel`
+> عشان شرط الدمج (ب) في Rule 9 (`ecommoda-order-lifecycle` v1.18.0) يربط صف الأداة بتوأم Flow. قبل v3.8.0 المفتاح كان في `field` بس
+> (ديسمبر: 338 صف، 337 ليهم توأم Flow). الصفوف القديمة اتصحّحت بـ `fix-returned-scanner-mfshape.sql` بعد النشر وبعد Time Travel bookmark.
 
 > 🔴 **`type = 'rejected'` لسه مش مسجّل في `ecommoda-constants` §7.** القيمة
 > دي بتتكتب من `bosta-orders-shipped-scanner` من v3.3.0، و**بقت بتتكتب من
@@ -379,13 +385,13 @@ git show eed022f1f8bb2a654d8a6b0dd2a9532c7cc27dc0:2.0.html
 
 | المهارة | الإصدار وقت آخر تعديل |
 |---|---|
-| ecommoda-worker-builder | v3.7.1 |
-| ecommoda-html-builder | v6.6.0 |
-| ecommoda-constants | v3.1.0 |
-| ecommoda-order-lifecycle | v1.8.0 (§WHEREABOUTS — راجع بند مفتوح تحت) |
+| ecommoda-worker-builder | v4.5.0 |
+| ecommoda-html-builder | v6.6.0 (الواجهة في الهب — مش في الريبو ده) |
+| ecommoda-constants | v6.4.0 |
+| ecommoda-order-lifecycle | v1.18.0 (Rule 9 — شكل صف `metafields_change`؛ §WHEREABOUTS — راجع بند مفتوح تحت) |
 | shopify-graphql-helper | v1.0.0 |
 
-آخر مطابقة: 27-10-2026 · `index.js` v3.6.1 · `index.html` v3.6
+آخر مطابقة: 14-12-2026 · `index.js` v3.8.0 · الواجهة في الهب (الريبو بقى Worker فقط)
 🔴 معلّقة: **Promote لـ v3.6.0** (حاجز لطابور «راجع من بوسطة» — §READY-RETURN) · **Promote لـ v3.5.1** (حاجز لتفعيل الحارس الديناميكي لقيم اللوج —
 §LOG-REG تحت) · **Promote لـ v3.5.0** (حاجز لكتابة عهدة الطرد — §WHEREABOUTS) ·
 **`WORKER_SECRET` = سر مجموعة `warehouse_ops` → Promote** (حاجز
@@ -551,6 +557,8 @@ SELECT type, json_extract(extra,'$.result') AS res, COUNT(*) n, MAX(timestamp) l
 + `extra._unregistered = true` + UPSERT صامت في `log_value_alerts` — **مفيش
 رفض كتابة أبدًا**. الجدول مشترك على مستوى الستاك ومفروض موجود خلاص، فمفيش
 `CREATE TABLE` في الكود ده.
+
+آخر تحديث: 14-12-2026 — v3.8.0 (شكل صف `metafields_change` موحَّد: `metafieldKey` + `newValue` + `workerTimestamp`).
 
 آخر تحديث: 26-10-2026 — v3.6.1 (`costLog` في `handleReadyReturn` — راجع §READY-RETURN).
 
