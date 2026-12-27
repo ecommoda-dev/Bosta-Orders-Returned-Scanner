@@ -11,7 +11,7 @@
 الأوردر (مسار RTO) أو تسترجع القطع للمخزون (مسار مرتجع بعد التسليم) **+ تحدّث
 عهدة الطرد لـ `Warehouse` (v3.5.0)**.
 **مين بيستخدمها:** مخزن (استلام المرتجعات).
-**الإصدار:** Worker `v3.8.0` · الواجهة `v3.6`
+**الإصدار:** Worker `v3.9.0` · الواجهة `v3.6`
 
 ## الروابط
 
@@ -387,11 +387,11 @@ git show eed022f1f8bb2a654d8a6b0dd2a9532c7cc27dc0:2.0.html
 |---|---|
 | ecommoda-worker-builder | v4.5.0 |
 | ecommoda-html-builder | v6.6.0 (الواجهة في الهب — مش في الريبو ده) |
-| ecommoda-constants | v6.4.0 |
+| ecommoda-constants | v6.5.0 (§1 API Version فقط — باقي البنود ماتراجعتش) |
 | ecommoda-order-lifecycle | v1.18.0 (Rule 9 — شكل صف `metafields_change`؛ §WHEREABOUTS — راجع بند مفتوح تحت) |
-| shopify-graphql-helper | v1.0.0 |
+| shopify-graphql-helper | v3.4.0 (بنود ترقية 2026-10 فقط §1B — باقي البنود ماتراجعتش) |
 
-آخر مطابقة: 14-12-2026 · `index.js` v3.8.0 · الواجهة في الهب (الريبو بقى Worker فقط)
+آخر مطابقة: 27-12-2026 · `index.js` v3.9.0 (ترقية Shopify Admin API 2026-01 → 2026-10) · الواجهة في الهب (الريبو بقى Worker فقط)
 🔴 معلّقة: **Promote لـ v3.6.0** (حاجز لطابور «راجع من بوسطة» — §READY-RETURN) · **Promote لـ v3.5.1** (حاجز لتفعيل الحارس الديناميكي لقيم اللوج —
 §LOG-REG تحت) · **Promote لـ v3.5.0** (حاجز لكتابة عهدة الطرد — §WHEREABOUTS) ·
 **`WORKER_SECRET` = سر مجموعة `warehouse_ops` → Promote** (حاجز
@@ -557,6 +557,9 @@ SELECT type, json_extract(extra,'$.result') AS res, COUNT(*) n, MAX(timestamp) l
 + `extra._unregistered = true` + UPSERT صامت في `log_value_alerts` — **مفيش
 رفض كتابة أبدًا**. الجدول مشترك على مستوى الستاك ومفروض موجود خلاص، فمفيش
 `CREATE TABLE` في الكود ده.
+
+آخر تحديث: 27-12-2026 — v3.9.0 (ترقية Shopify Admin API 2026-01 → 2026-10 — `API_VERSION` بس؛ مستندات GraphQL اتأكدت على 2026-10 بلا تعديل).
+🟡 **deprecated متساب على 2026-10:** `orderCancel(refund: false)` في `cancelOrder` — الحجّة `refund` deprecated على 2026-10 (لسه مقبولة ومتأكدة حيًا على 2026-10 — shopify-graphql-helper §1B-هـ؛ البديل `refundMethod`؛ أداة schema بتاعة الـ Shopify MCP بتخفيها). مفيش نقل في التمريرة دي.
 
 آخر تحديث: 14-12-2026 — v3.8.0 (شكل صف `metafields_change` موحَّد: `metafieldKey` + `newValue` + `workerTimestamp`).
 

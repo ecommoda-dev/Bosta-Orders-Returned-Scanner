@@ -178,14 +178,16 @@
 //   صف `update` بقى فيه `extra.metafieldKey` (بدون `custom.`) + `newValue` + `workerTimestamp` في أول مستوى (§MF-SHAPE)
 //   — قبل كده المفتاح في `extra.field = 'custom.manual_status'` بس، فشرط الدمج (ب) في Rule 9 ماكانش بيربطه بتوأم Flow
 //   (ديسمبر: 338 صف، 337 ليهم توأم). `field` فاضل للتوافق. الصفوف القديمة: `fix-returned-scanner-mfshape.sql`. صفر تغيير تشغيلي.
-// skills: worker-builder v4.5.0 · constants v6.4.0 · order-lifecycle v1.18.0 ·
-//         shopify-graphql-helper v1.0.0 — 14-12-2026
+// v3.9.0 (27-12-2026) — ترقية Shopify Admin API 2026-01 → 2026-10 (`API_VERSION` بس). كل مستندات GraphQL (10) اتأكدت على schema 2026-10
+//   بلا تعديل. ⚠️ `orderCancel(refund: false)` — الحجّة `refund` deprecated على 2026-10 (لسه مقبولة — متأكدة حيًا 19-11-2026؛ البديل `refundMethod`؛ أداة schema بتاعة الـ Shopify MCP بتخفيها) — متسابة.
+// skills: worker-builder v4.5.0 · constants v6.5.0 · order-lifecycle v1.18.0 ·
+//         shopify-graphql-helper v3.4.0 — 27-12-2026
 
 // ══════════════════════════════════════════════════════════════
 // §CONSTANTS
 // ══════════════════════════════════════════════════════════════
-const WORKER_VERSION   = '3.8.0';
-const API_VERSION      = '2026-01';                          // صريح دايمًا — أبدًا "latest"
+const WORKER_VERSION   = '3.9.0';
+const API_VERSION      = '2026-10';                          // صريح دايمًا — أبدًا "latest"
 const TOOL_NAME        = 'bosta_return';                     // login/logout D1 logging only — unchanged
 const SOURCE_TOOL      = 'bosta_orders_returned_scanner';    // used in extra.sourceTool for status-write logs
 
