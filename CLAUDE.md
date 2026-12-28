@@ -11,7 +11,7 @@
 الأوردر (مسار RTO) أو تسترجع القطع للمخزون (مسار مرتجع بعد التسليم) **+ تحدّث
 عهدة الطرد لـ `Warehouse` (v3.5.0)**.
 **مين بيستخدمها:** مخزن (استلام المرتجعات).
-**الإصدار:** Worker `v3.9.0` · الواجهة `v3.6`
+**الإصدار:** Worker `v3.10.0` · الواجهة `v3.6`
 
 ## الروابط
 
@@ -27,7 +27,7 @@
 |---|---|
 | `check_employee` / `register_pin` / `verify_employee` / `log_logout` / `get_employees` | تسجيل الدخول (D1 Auth القياسي) |
 | `get_config` | نسخة الـ Worker + وقت السيرفر — لمطابقة نسخة الواجهة |
-| `diag` | فحص ذاتي كامل (env · CORS · D1 · شوبيفاي + الصلاحيات · LOCATION_ID · بوسطة) — صفر كتابة |
+| `diag` | فحص ذاتي كامل (env · CORS · D1 · شوبيفاي + الصلاحيات · LOCATION_ID · بوسطة) — صفر كتابة. **v3.10.0:** + `shopifyApp` (اسم الـ Custom App · Client ID) · `shopifyApiVersion` (المطلوب ↔ الفعلي من هيدر `X-Shopify-API-Version`) · `throttleStatus` · `lastQueryCost` (ℹ️ نص) — نفس شكل الكائن |
 | `lookup` | بحث بوسطة بالتراكينج + فحص شوبيفاي (S1/S2/returnStatus) + التحقق من صلاحية الانتقال — بدون كتابة |
 | `update` | تنفيذ فعلي: إلغاء الأوردر (RTO) أو استرجاع مخزون (مرتجع بعد التسليم) **+ `package_whereabouts_s1`/`_s2` = `Warehouse` (v3.5.0 · §WHEREABOUTS)** + تحقق بعد التنفيذ + D1 log · وبياخد كمان `rejected[]` فبيسجّلها بـ `type = 'rejected'` **من غير أي تنفيذ** (v3.4.0) |
 | `get_ready_to_return` | **(v3.6.0)** طابور «راجع من بوسطة» — GET، قراءة بحتة: مندوبه `Bosta` + `In-Return` (S1/S2) + `bosta_webhook_status_update_s1/s2` كوده 41. صف لكل ماكينة مستوفية. راجع §READY-RETURN |
@@ -385,13 +385,13 @@ git show eed022f1f8bb2a654d8a6b0dd2a9532c7cc27dc0:2.0.html
 
 | المهارة | الإصدار وقت آخر تعديل |
 |---|---|
-| ecommoda-worker-builder | v4.5.0 |
+| ecommoda-worker-builder | v4.6.1 |
 | ecommoda-html-builder | v6.6.0 (الواجهة في الهب — مش في الريبو ده) |
 | ecommoda-constants | v6.5.0 (§1 API Version فقط — باقي البنود ماتراجعتش) |
 | ecommoda-order-lifecycle | v1.18.0 (Rule 9 — شكل صف `metafields_change`؛ §WHEREABOUTS — راجع بند مفتوح تحت) |
 | shopify-graphql-helper | v3.4.0 (بنود ترقية 2026-10 فقط §1B — باقي البنود ماتراجعتش) |
 
-آخر مطابقة: 27-12-2026 · `index.js` v3.9.0 (ترقية Shopify Admin API 2026-01 → 2026-10) · الواجهة في الهب (الريبو بقى Worker فقط)
+آخر مطابقة: 28-12-2026 · `index.js` v3.10.0 (worker-builder v4.6.1 — حارس السر · OAuth retry · diag التطبيق والإصدار والتكلفة) · الواجهة في الهب (الريبو بقى Worker فقط)
 🔴 معلّقة: **Promote لـ v3.6.0** (حاجز لطابور «راجع من بوسطة» — §READY-RETURN) · **Promote لـ v3.5.1** (حاجز لتفعيل الحارس الديناميكي لقيم اللوج —
 §LOG-REG تحت) · **Promote لـ v3.5.0** (حاجز لكتابة عهدة الطرد — §WHEREABOUTS) ·
 **`WORKER_SECRET` = سر مجموعة `warehouse_ops` → Promote** (حاجز
@@ -557,6 +557,8 @@ SELECT type, json_extract(extra,'$.result') AS res, COUNT(*) n, MAX(timestamp) l
 + `extra._unregistered = true` + UPSERT صامت في `log_value_alerts` — **مفيش
 رفض كتابة أبدًا**. الجدول مشترك على مستوى الستاك ومفروض موجود خلاص، فمفيش
 `CREATE TABLE` في الكود ده.
+
+آخر تحديث: 28-12-2026 — v3.10.0 (مطابقة `ecommoda-worker-builder` v4.6.1: حارس `WORKER_SECRET` الغايب (500 قبل فحص الـ Bearer) · `getAccessToken` بـ `OAUTH_MAX_ATTEMPTS = 3` · `shopifyGQL` بيلتقط `throttleStatus`/`actualQueryCost` · `diag` + أربع مفاتيح (`shopifyApp` · `shopifyApiVersion` · `throttleStatus` · `lastQueryCost`) · `check-log-values.mjs` → v3.2). ⚠️ الهب (`PAGE_DIAG_LABELS`) مافيهوش أسماء عربي للمفاتيح الجديدة — بتتعرض بالاسم الإنجليزي لحد ما الواجهة تتحدّث.
 
 آخر تحديث: 27-12-2026 — v3.9.0 (ترقية Shopify Admin API 2026-01 → 2026-10 — `API_VERSION` بس؛ مستندات GraphQL اتأكدت على 2026-10 بلا تعديل).
 🟡 **deprecated متساب على 2026-10:** `orderCancel(refund: false)` في `cancelOrder` — الحجّة `refund` deprecated على 2026-10 (لسه مقبولة ومتأكدة حيًا على 2026-10 — shopify-graphql-helper §1B-هـ؛ البديل `refundMethod`؛ أداة schema بتاعة الـ Shopify MCP بتخفيها). مفيش نقل في التمريرة دي.
