@@ -180,13 +180,17 @@
 //   (ديسمبر: 338 صف، 337 ليهم توأم). `field` فاضل للتوافق. الصفوف القديمة: `fix-returned-scanner-mfshape.sql`. صفر تغيير تشغيلي.
 // v3.9.0 (27-12-2026) — ترقية Shopify Admin API 2026-01 → 2026-10 (`API_VERSION` بس). كل مستندات GraphQL (10) اتأكدت على schema 2026-10
 //   بلا تعديل. ⚠️ `orderCancel(refund: false)` — الحجّة `refund` deprecated على 2026-10 (لسه مقبولة — متأكدة حيًا 19-11-2026؛ البديل `refundMethod`؛ أداة schema بتاعة الـ Shopify MCP بتخفيها) — متسابة.
-// skills: worker-builder v4.5.0 · constants v6.5.0 · order-lifecycle v1.18.0 ·
-//         shopify-graphql-helper v3.4.0 — 27-12-2026
+// v3.10.0 (28-12-2026) — مطابقة worker-builder v4.6.1: حارس WORKER_SECRET الغايب قبل فحص الـ Bearer (500 بدل قبول
+//   «Bearer undefined») · getAccessToken بـ OAUTH_MAX_ATTEMPTS = 3 (retry على شبكة/429/5xx بس) · shopifyGQL بيلتقط
+//   throttleStatus + آخر actualQueryCost · diag فيه 4 مفاتيح جديدة في نفس شكل الكائن: shopifyApp · shopifyApiVersion
+//   (المطلوب ↔ X-Shopify-API-Version) · throttleStatus · lastQueryCost. check-log-values.mjs → v3.2. صفر تعديل منطق تشغيلي.
+// skills: worker-builder v4.6.1 · constants v6.5.0 · order-lifecycle v1.18.0 ·
+//         shopify-graphql-helper v3.4.0 — 28-12-2026
 
 // ══════════════════════════════════════════════════════════════
 // §CONSTANTS
 // ══════════════════════════════════════════════════════════════
-const WORKER_VERSION   = '3.9.0';
+const WORKER_VERSION   = '3.10.0';
 const API_VERSION      = '2026-10';                          // صريح دايمًا — أبدًا "latest"
 const TOOL_NAME        = 'bosta_return';                     // login/logout D1 logging only — unchanged
 const SOURCE_TOOL      = 'bosta_orders_returned_scanner';    // used in extra.sourceTool for status-write logs
@@ -731,23 +735,43 @@ async function searchDeliveries(env, trackingNumbers) {
 // §SHOPIFY
 // ══════════════════════════════════════════════════════════════
 
+// ─── §SHOPIFY::getAccessToken (v3.10.0 · worker-builder Step 5A ⑯ ②) ───
+// التوكن مشترك بين كل Workers الستاك (نفس الـ Custom App)، فالفشل العابر لازم
+// يتعافى بدل ما يتحوّل لفشل كامل. retry بس على فشل الشبكة و429/5xx — أي 4xx
+// تاني (سر غلط مثلًا) بيترمي فورًا بنفس الرسالة القديمة.
+const OAUTH_MAX_ATTEMPTS = 3;
+
 async function getAccessToken(env) {
-  const resp = await fetch(`https://${env.SHOP_DOMAIN}/admin/oauth/access_token`, {
-    method:  'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      client_id:     env.CLIENT_ID,
-      client_secret: env.CLIENT_SECRET,
-      grant_type:    'client_credentials',
-    }),
-  });
-  if (!resp.ok) {
-    const body = await resp.text();
-    throw new Error(`فشل OAuth مع شوبيفاي (HTTP ${resp.status}) — راجع CLIENT_ID/CLIENT_SECRET/SHOP_DOMAIN: ${body.slice(0, 160)}`);
+  let lastErr = null;
+  for (let attempt = 1; attempt <= OAUTH_MAX_ATTEMPTS; attempt++) {
+    let resp;
+    try {
+      resp = await fetch(`https://${env.SHOP_DOMAIN}/admin/oauth/access_token`, {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          client_id:     env.CLIENT_ID,
+          client_secret: env.CLIENT_SECRET,
+          grant_type:    'client_credentials',
+        }),
+      });
+    } catch (e) {
+      lastErr = e;
+      if (attempt < OAUTH_MAX_ATTEMPTS) { await sleep(400 * attempt); continue; }
+      throw lastErr;
+    }
+    if (!resp.ok) {
+      const body = await resp.text();
+      lastErr = new Error(`فشل OAuth مع شوبيفاي (HTTP ${resp.status}) — راجع CLIENT_ID/CLIENT_SECRET/SHOP_DOMAIN: ${body.slice(0, 160)}`);
+      const retriable = resp.status === 429 || resp.status >= 500;
+      if (retriable && attempt < OAUTH_MAX_ATTEMPTS) { await sleep(700 * attempt); continue; }
+      throw lastErr;
+    }
+    const data = await resp.json();
+    if (!data.access_token) throw new Error('شوبيفاي ردّت بدون access_token');
+    return data.access_token;
   }
-  const data = await resp.json();
-  if (!data.access_token) throw new Error('شوبيفاي ردّت بدون access_token');
-  return data.access_token;
+  throw lastErr || new Error('فشل OAuth مع شوبيفاي — سبب غير معروف');
 }
 
 // ─── §SHOPIFY::shopifyGQL ───
@@ -773,6 +797,9 @@ async function getAccessToken(env) {
 // `{ op, requested, actual }` من `extensions.cost`. القياس على `actualQueryCost`
 // (اللي اتاكل فعلاً من الرصيد) مش `requestedQueryCost` (سقف نظري). قراءة بحتة —
 // صفر أثر على أي مسار ما بعتش `costLog` (كلهم ما عدا `handleReadyReturn`).
+// v3.10.0 — `_lastThrottle` / `_lastQueryCost` (worker-builder ⑮): آخر رصيد وآخر تكلفة، diag بيعرضهم ℹ️.
+let _lastThrottle = null, _lastQueryCost = null;
+
 async function shopifyGQL(env, token, query, variables = {}, opName = 'shopify', costLog = null) {
   const MAX_ATTEMPTS = 3;
   let lastErr = null;
@@ -821,12 +848,60 @@ async function shopifyGQL(env, token, query, variables = {}, opName = 'shopify',
     if (!data.data) throw new Error(`${opName}: رد شوبيفاي بدون data — ${text.slice(0, 180)}`);
 
     const cost = data.extensions?.cost;
+    if (cost) {
+      // v3.10.0 (⑮) — الرصيد المتبقي وتكلفة آخر نداء، للعرض في diag بس (صفر اعتماد من الواجهة)
+      if (cost.throttleStatus) _lastThrottle = cost.throttleStatus;
+      _lastQueryCost = { op: opName, requested: cost.requestedQueryCost ?? null, actual: cost.actualQueryCost ?? null };
+    }
     if (costLog && cost) costLog.push({ op: opName, requested: cost.requestedQueryCost ?? null, actual: cost.actualQueryCost ?? null });
 
     return data;
   }
 
   throw lastErr || new Error(`${opName}: فشل غير معروف`);
+}
+
+// ─── §DIAG::shopifyApp — سطرين إلزاميين في `?action=diag` (worker-builder Step 5A ⑨ · v4.6.0) ───
+// ① أنهي Custom App الـ Worker واخد منه صلاحياته ② الإصدار المطلوب ↔ اللي شوبيفاي نفّذت بيه فعلًا.
+// منسوخة من `templates/worker-skeleton.js` كما هي — مستقلة بنداءها، ومابترميش: الفشل سطر أحمر لوحده.
+async function diagShopifyApp(env, token, apiVersion) {
+  const A = 'تطبيق شوبيفاي (Custom App)', V = 'شوبيفاي API version';
+  try {
+    const resp = await fetch(`https://${env.SHOP_DOMAIN}/admin/api/${apiVersion}/graphql.json`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': token },
+      body: JSON.stringify({ query: '{ currentAppInstallation { app { title apiKey } } }' }),
+    });
+    const served = resp.headers.get('X-Shopify-API-Version');
+    const version = {
+      ok: served === apiVersion, label: V,
+      detail: served
+        ? `المطلوب ${apiVersion} · الفعلي ${served}` + (served === apiVersion ? '' : ' — الأداة شغّالة على إصدار غير المكتوب في الكود')
+        : `المطلوب ${apiVersion} · شوبيفاي ما رجّعتش الهيدر X-Shopify-API-Version`,
+    };
+    const data = await resp.json().catch(() => null);
+    const app = data?.data?.currentAppInstallation?.app;
+    const why = data?.errors?.map?.(e => e.message).join(' | ') || `HTTP ${resp.status}`;
+    return [
+      { ok: !!app?.title, label: A, detail: app?.title ? `${app.title} · Client ID ${app.apiKey}` : `تعذّر — ${why}` },
+      version,
+    ];
+  } catch (e) {
+    return [{ ok: false, label: A, detail: e.message }, { ok: false, label: V, detail: `المطلوب ${apiVersion} · ${e.message}` }];
+  }
+}
+
+// ─── §DIAG::cost — سطرين معلومة (ℹ️ من غير ok) لـ worker-builder ⑮ ───
+// الرصيد المتبقي (throttleStatus) وتكلفة آخر نداء (actualQueryCost) — رقمين مختلفين.
+function diagThrottleText() {
+  const t = _lastThrottle;
+  return t ? `متاح ${t.currentlyAvailable} من ${t.maximumAvailable} · الاستعادة ${t.restoreRate}/ث`
+           : 'شوبيفاي ما رجّعتش extensions.cost في آخر نداء';
+}
+function diagQueryCostText() {
+  const c = _lastQueryCost;
+  return c ? `${c.op}: actualQueryCost ${c.actual ?? '—'} · requestedQueryCost ${c.requested ?? '—'}`
+           : 'مفيش نداء شوبيفاي ناجح لسه';
 }
 
 // ─── §SHOPIFY::fetchShopifyOrdersByNames ───
@@ -1385,7 +1460,12 @@ export default {
     if (request.method === 'OPTIONS')
       return new Response(null, { status: 204, headers: getCORS(request) });
 
-    // 2. WORKER_SECRET check — always second
+    // 2. v3.10.0 — حارس السر الغايب (worker-builder Step 8): من غيره سر ناقص بيخلّي
+    //    الفحص اللي تحت يقبل الهيدر الحرفي «Bearer undefined».
+    if (typeof env.WORKER_SECRET !== 'string' || !env.WORKER_SECRET.trim())
+      return json({ ok: false, error: 'WORKER_SECRET غير مضبوط على الـ Worker', step: 'env' }, 500, request);
+
+    // 3. WORKER_SECRET check
     const auth = request.headers.get('Authorization');
     if (!auth || auth !== `Bearer ${env.WORKER_SECRET}`)
       return json({ error: 'Unauthorized' }, 401, request);
@@ -1741,6 +1821,16 @@ async function handleDiag(request, env) {
     } catch (e) {
       checks.location = { ok: false, error: e.message };
     }
+
+    // 4-ج) v3.10.0 (worker-builder ⑨ · v4.6.0) — اسم الـ Custom App + الإصدار المطلوب ↔ الفعلي.
+    // نفس شكل الكائن اللي الـ Worker ده بيرجّعه (مفتاح → { ok, label, detail }) — صفر تغيير في العقد القديم.
+    const [appRow, verRow] = await diagShopifyApp(env, token, API_VERSION);
+    checks.shopifyApp        = appRow;
+    checks.shopifyApiVersion = verRow;
+
+    // 4-د) v3.10.0 (⑮) — معلومة (نص، من غير ok): الرصيد المتبقي وتكلفة آخر نداء
+    checks.throttleStatus = diagThrottleText();
+    checks.lastQueryCost  = diagQueryCostText();
   } else {
     // ⚠️ v3.3.0 — قبل كده المفاتيح دي كانت **بتختفي من الرد خالص** لو OAuth فشل،
     // فالواجهة مابتعرضش أي سطر عنها. "ما اتفحصش" ≠ "تمام" — لازم تبان.
@@ -1749,6 +1839,8 @@ async function handleDiag(request, env) {
     checks.scopes    = { ok: false, error: notChecked };
     checks.location  = { ok: false, error: notChecked };
     checks.oldOrders = { ok: false, error: notChecked };
+    checks.shopifyApp        = { ok: false, label: 'تطبيق شوبيفاي (Custom App)', detail: notChecked };
+    checks.shopifyApiVersion = { ok: false, label: 'شوبيفاي API version', detail: `المطلوب ${API_VERSION} · ${notChecked}` };
   }
 
   // 5) بوسطة — نداء بحث برقم وهمي: 200 = المفتاح شغال، 401/403 = مفتاح غلط
